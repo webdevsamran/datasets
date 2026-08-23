@@ -365,6 +365,26 @@ def test_in_memory_table_cast_with_hf_features():
     assert Features.from_arrow_schema(table.cast(schema).schema) == features
 
 
+# https://github.com/huggingface/datasets/issues/8494
+def test_table_cast_to_classlabel_raises_on_out_of_range_labels():
+    # Casting int64 storage to ClassLabel only changes the schema metadata, so
+    # the arrow schemas compare equal and the cast must still go through the
+    # feature-level cast, which validates the label range like the write path.
+    table = InMemoryTable(pa.Table.from_pydict({"label": [5, 1]}))
+    features = Features({"label": ClassLabel(names=["neg", "pos", "oth"])})
+    with pytest.raises(ValueError, match="greater than configured num_classes"):
+        table_cast(table.table, features.arrow_schema)
+
+
+# https://github.com/huggingface/datasets/issues/8494
+def test_table_cast_metadata_only_update_keeps_valid_labels():
+    table = pa.Table.from_pydict({"label": [0, 1]})
+    features = Features({"label": ClassLabel(names=["neg", "pos"])})
+    casted = table_cast(table, features.arrow_schema)
+    assert casted.column("label").to_pylist() == [0, 1]
+    assert Features.from_arrow_schema(casted.schema) == features
+
+
 def test_in_memory_table_replace_schema_metadata(in_memory_pa_table):
     metadata = {"huggingface": "{}"}
     table = InMemoryTable(in_memory_pa_table).replace_schema_metadata(metadata)
